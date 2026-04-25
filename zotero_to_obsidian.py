@@ -26,6 +26,15 @@ yaml.add_representer(
     type(None),
     lambda dumper, _: dumper.represent_scalar("tag:yaml.org,2002:null", ""),
 )
+# Emit ISO date strings without quotes; PyYAML would otherwise single-quote them
+# because they match the YAML timestamp pattern.
+yaml.add_representer(
+    str,
+    lambda dumper, data: dumper.represent_scalar(
+        "tag:yaml.org,2002:str", data,
+        style="" if re.match(r"^\d{4}-\d{2}-\d{2}$", data) else None,
+    ),
+)
 
 IMPORT_TYPES = frozenset({
     "journalArticle", "conferencePaper", "preprint",
