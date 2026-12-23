@@ -48,17 +48,23 @@ All configuration lives in [config.yaml](config.yaml). Edit the `settings` block
 ```yaml
 settings:
   zotero_db: ~/Zotero/zotero.sqlite
-  obsidian_vault: ~/path/to/your/vault
+  output_directory: ~/path/to/your/vault/folder
   literature_dir: Literature
   reading_dir: Notes
   color_emojis: true
   include_tag: obsidian
 ```
 
+To keep your output path out of git, create a `config.local.yaml` next to the script. It is gitignored, and its `output_directory` overrides the one in `config.yaml`; no other keys are read from it.
+
+```yaml
+output_directory: ~/path/to/your/vault/folder
+```
+
 | Key | Description |
 |---|---|
 | `zotero_db` | Path to your Zotero SQLite database |
-| `obsidian_vault` | Path to your Obsidian vault root |
+| `output_directory` | Folder that `literature_dir` and `reading_dir` are created in, either your Obsidian vault root or a folder inside it |
 | `literature_dir` | Subfolder name for import (highlights) notes |
 | `reading_dir` | Subfolder name for reading notes |
 | `color_emojis` | If `true`, annotation highlights are prefixed with a color emoji corresponding to the highlight color within Zotero (🟡 🔴 🟢 🔵 🟣) |
@@ -83,12 +89,6 @@ To sync your full Zotero library:
 
 ```bash
 python zotero_to_obsidian.py
-```
-
-To use a config file other than `config.yaml`:
-
-```bash
-python zotero_to_obsidian.py --config path/to/my_config.yaml
 ```
 
 The script is safe to run repeatedly. Import notes are always overwritten with fresh data from Zotero. Reading notes are only created if no existing file in `reading_dir` already has a matching `zotero_key` in its frontmatter, so any notes you have written will never be touched.

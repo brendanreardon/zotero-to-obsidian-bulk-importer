@@ -1,6 +1,6 @@
 settings:
   zotero_db: ~/Zotero/zotero.sqlite
-  obsidian_vault: .
+  output_directory: Papers
   literature_dir: Highlights
   reading_dir: Notes
   color_emojis: false

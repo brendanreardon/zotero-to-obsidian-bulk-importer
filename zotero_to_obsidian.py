@@ -345,9 +345,9 @@ class NoteBuilder:
 class ObsidianWriter:
     """Handle all Obsidian vault file I/O."""
 
-    def __init__(self, vault: Path, lit_dir: str, reading_dir: str) -> None:
-        self.lit_path     = vault / lit_dir
-        self.reading_path = vault / reading_dir
+    def __init__(self, output_directory: Path, lit_dir: str, reading_dir: str) -> None:
+        self.lit_path     = output_directory / lit_dir
+        self.reading_path = output_directory / reading_dir
         self._key_cache: dict[str, Path] | None = None
 
     def _build_key_cache(self) -> dict[str, Path]:
@@ -422,17 +422,18 @@ def main() -> None:
         "--key", metavar="KEY",
         help="Process only the Zotero item with this key (useful for testing).",
     )
-    parser.add_argument(
-        "--config", metavar="PATH", type=Path, default=SCRIPT_DIR / "config.yaml",
-        help="Path to the config file (default: config.yaml next to this script).",
-    )
     args = parser.parse_args()
 
-    config   = _load_config(args.config)
+    config   = _load_config(SCRIPT_DIR / "config.yaml")
     settings = config["settings"]
 
+    # Machine-specific output path, kept out of git.
+    local_config = SCRIPT_DIR / "config.local.yaml"
+    if local_config.exists():
+        settings["output_directory"] = _load_config(local_config)["output_directory"]
+
     zotero_db      = Path(settings["zotero_db"]).expanduser()
-    obsidian_vault = Path(settings["obsidian_vault"]).expanduser()
+    output_directory = Path(settings["output_directory"]).expanduser()
     literature_dir = settings["literature_dir"]
     reading_dir    = settings["reading_dir"]
     color_emojis   = bool(settings.get("color_emojis", True))
@@ -440,7 +441,7 @@ def main() -> None:
 
     reader  = ZoteroReader(zotero_db)
     builder = NoteBuilder(color_emojis=color_emojis)
-    writer  = ObsidianWriter(obsidian_vault, literature_dir, reading_dir)
+    writer  = ObsidianWriter(output_directory, literature_dir, reading_dir)
 
     items_meta = reader.get_qualifying_items(key=args.key)
     if args.key and not items_meta:
