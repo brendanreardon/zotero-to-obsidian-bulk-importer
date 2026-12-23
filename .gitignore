@@ -1,2 +1,7 @@
 *__pycache__*
 .DS_Store
+
+config.local.yaml
+
+zotero_audit_report.md
+zotero_field_index.md

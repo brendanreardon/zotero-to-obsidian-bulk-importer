@@ -2,10 +2,12 @@
 
 A script that syncs your Zotero library into an Obsidian vault by reading directly from Zotero's local SQLite database.
 
-For each qualifying item (journal articles, conference papers, preprints, books, book sections, and reports), the script creates two notes:
+For each qualifying item (journal articles, conference papers, preprints, books, book sections, and reports), the script can create two notes:
 
-- An **import note** in a [Zotero folder](./Zotero/) containing YAML frontmatter, the abstract, inline annotations extracted from PDFs, and any standalone Zotero notes. These notes are fully managed by the script and overwritten on each run.
-- A **reading note** in a [Papers folder](./Papers/) containing frontmatter and empty section headers for your own writing. This is created once and never overwritten.
+- An **import note** in a [Zotero folder](./Zotero/) containing YAML frontmatter, the abstract, inline annotations extracted from PDFs, and any standalone Zotero notes. Created only for items that have PDF annotations or carry the `include_tag` tag in Zotero. These notes are fully managed by the script and overwritten on each run.
+- A **reading note** in a [Papers folder](./Papers/) containing frontmatter and empty section headers for your own writing. Created only for items that carry the `include_tag` tag in Zotero. This is created once and never overwritten.
+
+Items with neither annotations nor the tag are skipped, so only papers you have engaged with end up in your vault.
 
 Settings can be configured in [config.yaml](./config.yaml) and I use [Papers.base](./Papers.base) to keep track of papers within Obsidian.
 
@@ -46,19 +48,27 @@ All configuration lives in [config.yaml](config.yaml). Edit the `settings` block
 ```yaml
 settings:
   zotero_db: ~/Zotero/zotero.sqlite
-  obsidian_vault: ~/path/to/your/vault
+  output_directory: ~/path/to/your/vault/folder
   literature_dir: Literature
   reading_dir: Notes
   color_emojis: true
+  include_tag: obsidian
+```
+
+To keep your output path out of git, create a `config.local.yaml` next to the script. It is gitignored, and its `output_directory` overrides the one in `config.yaml`; no other keys are read from it.
+
+```yaml
+output_directory: ~/path/to/your/vault/folder
 ```
 
 | Key | Description |
 |---|---|
 | `zotero_db` | Path to your Zotero SQLite database |
-| `obsidian_vault` | Path to your Obsidian vault root |
+| `output_directory` | Folder that `literature_dir` and `reading_dir` are created in, either your Obsidian vault root or a folder inside it |
 | `literature_dir` | Subfolder name for import (highlights) notes |
 | `reading_dir` | Subfolder name for reading notes |
 | `color_emojis` | If `true`, annotation highlights are prefixed with a color emoji corresponding to the highlight color within Zotero (🟡 🔴 🟢 🔵 🟣) |
+| `include_tag` | Zotero tag that opts an item in. Tagged items get an import note and a reading note; untagged items get only an import note, and only if they have annotations. Defaults to `obsidian` |
 
 ## Usage
 

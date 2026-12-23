@@ -1,9 +1,10 @@
 settings:
   zotero_db: ~/Zotero/zotero.sqlite
-  obsidian_vault: .
-  literature_dir: Zotero
-  reading_dir: Papers
+  output_directory: Papers
+  literature_dir: Highlights
+  reading_dir: Notes
   color_emojis: false
+  include_tag: obsidian
 
 import_note:
   filename_suffix: "-Zotero"
@@ -25,9 +26,9 @@ reading_note:
   filename_suffix: ""
   template: templates/notes.md
   frontmatter:
-    categories: ["[[Papers]]"]
     aliases:
       - title
+    categories: ["[[Papers]]"]
     date: date
     doi: doi
     highlights: import_wikilink
