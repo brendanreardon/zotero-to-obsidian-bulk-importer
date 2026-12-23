@@ -6,9 +6,11 @@ from __future__ import annotations
 import argparse
 import html
 import re
+import shutil
 import sqlite3
 import sys
-from datetime import datetime, timezone
+import tempfile
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -25,15 +27,6 @@ _OMIT = object()
 yaml.add_representer(
     type(None),
     lambda dumper, _: dumper.represent_scalar("tag:yaml.org,2002:null", ""),
-)
-# Emit ISO date strings without quotes; PyYAML would otherwise single-quote them
-# because they match the YAML timestamp pattern.
-yaml.add_representer(
-    str,
-    lambda dumper, data: dumper.represent_scalar(
-        "tag:yaml.org,2002:str", data,
-        style="" if re.match(r"^\d{4}-\d{2}-\d{2}$", data) else None,
-    ),
 )
 
 IMPORT_TYPES = frozenset({
@@ -64,11 +57,18 @@ class ZoteroReader:
     """Read-only access to the Zotero SQLite database."""
 
     def __init__(self, db_path: Path) -> None:
-        # immutable=1 skips lock acquisition so the script works while Zotero is open.
-        # Zotero uses delete-journal mode (not WAL), so mode=ro alone cannot bypass
-        # an exclusive lock held by the running app.
-        uri = f"file:{db_path}?mode=ro&immutable=1"
-        self.conn = sqlite3.connect(uri, uri=True)
+        # Zotero locks its database while open and keeps recent changes in a
+        # -wal file, so read a temporary copy of both, loaded into memory.
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = Path(tmp) / db_path.name
+            shutil.copy2(db_path, snapshot)
+            wal = Path(f"{db_path}-wal")
+            if wal.exists():
+                shutil.copy2(wal, f"{snapshot}-wal")
+            source = sqlite3.connect(snapshot)
+            self.conn = sqlite3.connect(":memory:")
+            source.backup(self.conn)
+            source.close()
         self.conn.row_factory = sqlite3.Row
 
     def close(self) -> None:
@@ -122,6 +122,15 @@ class ZoteroReader:
         """, (item_id,)).fetchall()
         return [dict(r) for r in rows]
 
+    def has_tag(self, item_id: int, tag: str) -> bool:
+        row = self.conn.execute("""
+            SELECT 1
+            FROM itemTags itg
+            JOIN tags t ON itg.tagID = t.tagID
+            WHERE itg.itemID = ? AND t.name = ?
+        """, (item_id, tag)).fetchone()
+        return row is not None
+
     def _get_notes(self, item_id: int) -> list[str]:
         rows = self.conn.execute(
             "SELECT note FROM itemNotes WHERE parentItemID = ?", (item_id,)
@@ -144,10 +153,13 @@ class ZoteroReader:
 
     def build_item(self, item_id: int, key: str, type_name: str) -> dict:
         fields = self._get_fields(item_id)
-        date_str = fields.get("date", "")
-        date_str = date_str.split(' ')[0]
+        date_str = fields.get("date", "").split()[0] if fields.get("date") else ""
         m = re.search(r"\b(\d{4})\b", date_str)
         year = m.group(1) if m else ""
+        try:
+            date_val: date | str = date.fromisoformat(date_str)
+        except ValueError:
+            date_val = ""
         # Direct PMID field takes priority; fall back to parsing the extra field.
         pmid = fields.get("PMID", "") or self._get_extra(item_id)
         return {
@@ -159,7 +171,7 @@ class ZoteroReader:
             "doi":         fields.get("DOI", ""),
             "url":         fields.get("url", ""),
             "journal":     fields.get("publicationTitle", ""),
-            "date":        date_str,
+            "date":        date_val,
             "year":        year,
             "volume":      fields.get("volume", ""),
             "issue":       fields.get("issue", ""),
@@ -247,6 +259,7 @@ class NoteBuilder:
           - "authors_wikilink" → first/last authors as [[Name]] wikilinks
           - "journal_wikilink" → journal wrapped in [[...]]
           - "import_wikilink"  → [[key + import filename_suffix]], links to the highlights file
+          - "reading_wikilink" → [[key + reading filename_suffix]]; _OMIT if no reading note
           - other string matching an item dict key → looked-up value (_OMIT if empty)
           - other string       → static value returned as-is
         """
@@ -265,6 +278,9 @@ class NoteBuilder:
         if value == "import_wikilink":
             return f"[[{item['_import_name']}]]"
         if value == "reading_wikilink":
+            # Omit rather than link to a reading note that doesn't exist.
+            if not item.get("_has_reading", True):
+                return _OMIT
             return f"[[{item['_reading_name']}]]"
         if value in item:
             result = item[value]
@@ -386,8 +402,7 @@ def _parse_frontmatter(content: str) -> dict:
         return {}
 
 
-def _load_config(script_dir: Path) -> dict:
-    config_path = script_dir / "config.yaml"
+def _load_config(config_path: Path) -> dict:
     with config_path.open(encoding="utf-8") as f:
         return yaml.safe_load(f)
 
@@ -407,9 +422,13 @@ def main() -> None:
         "--key", metavar="KEY",
         help="Process only the Zotero item with this key (useful for testing).",
     )
+    parser.add_argument(
+        "--config", metavar="PATH", type=Path, default=SCRIPT_DIR / "config.yaml",
+        help="Path to the config file (default: config.yaml next to this script).",
+    )
     args = parser.parse_args()
 
-    config   = _load_config(SCRIPT_DIR)
+    config   = _load_config(args.config)
     settings = config["settings"]
 
     zotero_db      = Path(settings["zotero_db"]).expanduser()
@@ -417,6 +436,7 @@ def main() -> None:
     literature_dir = settings["literature_dir"]
     reading_dir    = settings["reading_dir"]
     color_emojis   = bool(settings.get("color_emojis", True))
+    include_tag    = settings.get("include_tag", "obsidian")
 
     reader  = ZoteroReader(zotero_db)
     builder = NoteBuilder(color_emojis=color_emojis)
@@ -430,6 +450,7 @@ def main() -> None:
     import_written   = 0
     reading_created  = 0
     reading_skipped  = 0
+    items_skipped    = 0
 
     for meta in items_meta:
         item        = reader.build_item(meta["itemID"], meta["key"], meta["typeName"])
@@ -439,38 +460,55 @@ def main() -> None:
         read_path   = writer.reading_path_for(read_name)
         read_exists = writer.reading_note_exists(item["key"])
 
+        # Highlights note: item has annotations or the include tag.
+        # Reading note: item has the include tag (existing reading notes are never touched).
+        tagged          = reader.has_tag(meta["itemID"], include_tag)
+        has_annotations = any(builder._format_annotation(a) for a in item["annotations"])
+        write_import    = has_annotations or tagged
+        create_reading  = tagged and not read_exists
+        item["_has_reading"] = read_exists or create_reading
+
+        if not write_import:
+            items_skipped += 1
+            if args.dry_run and args.key:
+                print(f"[{item['key']}] SKIP (no annotations and no '{include_tag}' tag)")
+            continue
+
         if args.dry_run:
             print(f"[{item['key']}] import={imp_name!r}  reading={read_name!r}")
             print(f"  Import note:  {imp_path}  → WRITE")
             if read_exists:
                 print(f"  Reading note: SKIP (zotero_key already present in vault)")
-            else:
+            elif create_reading:
                 print(f"  Reading note: {read_path}  → CREATE")
+            else:
+                print(f"  Reading note: SKIP (no '{include_tag}' tag)")
         else:
             writer.write_import_note(imp_path, builder.render(item, "import_note", config, SCRIPT_DIR))
-            import_written += 1
-
-            if read_exists:
-                reading_skipped += 1
-            else:
+            if create_reading:
                 writer.write_reading_note(
                     read_path,
                     builder.render(item, "reading_note", config, SCRIPT_DIR),
                     item["key"],
                 )
-                reading_created += 1
+
+        import_written += 1
+        if create_reading:
+            reading_created += 1
+        else:
+            reading_skipped += 1
 
     reader.close()
 
     if args.dry_run:
-        total      = len(items_meta)
-        would_skip = sum(1 for m in items_meta if writer.reading_note_exists(m["key"]))
         print(f"\n--- Dry run summary ---")
-        print(f"Items found:           {total}")
-        print(f"Import notes:          {total} (all would be written)")
-        print(f"Reading notes created: {total - would_skip}")
-        print(f"Reading notes skipped: {would_skip}")
+        print(f"Items found:           {len(items_meta)}")
+        print(f"Items skipped:         {items_skipped} (no annotations or '{include_tag}' tag)")
+        print(f"Import notes:          {import_written}")
+        print(f"Reading notes created: {reading_created}")
+        print(f"Reading notes skipped: {reading_skipped}")
     else:
+        print(f"Items skipped:         {items_skipped}")
         print(f"Import notes written:  {import_written}")
         print(f"Reading notes created: {reading_created}")
         print(f"Reading notes skipped: {reading_skipped}")

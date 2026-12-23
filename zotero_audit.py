@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import sqlite3
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -67,8 +69,8 @@ CUSTOM_CHECKS: dict[str, Check] = {
 BUILTIN_CHECKS: dict[str, Check] = {
     "date": Check(
         "date",
-        "Invalid date (no 4-digit year)",
-        lambda item: not re.search(r"\b\d{4}\b", item["date"]),
+        "Invalid date (not ISO 8601 YYYY-MM-DD)",
+        lambda item: not re.fullmatch(r"\d{4}-\d{2}-\d{2}", item["date"].strip()),
     ),
     "pmid": Check(
         "pmid",
@@ -100,8 +102,18 @@ def _missing_check(field: str) -> Check:
 # ── Database ───────────────────────────────────────────────────────────────────
 
 def _open_db(db_path: Path) -> sqlite3.Connection:
-    uri = f"file:{db_path}?mode=ro&immutable=1"
-    conn = sqlite3.connect(uri, uri=True)
+    # Zotero locks its database while open and keeps recent changes in a
+    # -wal file, so read a temporary copy of both, loaded into memory.
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / db_path.name
+        shutil.copy2(db_path, snapshot)
+        wal = Path(f"{db_path}-wal")
+        if wal.exists():
+            shutil.copy2(wal, f"{snapshot}-wal")
+        source = sqlite3.connect(snapshot)
+        conn = sqlite3.connect(":memory:")
+        source.backup(conn)
+        source.close()
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -139,7 +151,7 @@ def _get_items(conn: sqlite3.Connection) -> list[dict]:
     for r in item_rows:
         item_id = r["itemID"]
         fields = fields_by_item.get(item_id, {})
-        date_str = fields.get("date", "")
+        date_str = fields.get("date", "").split()[0] if fields.get("date") else ""
         year_m = re.search(r"\b(\d{4})\b", date_str)
         extra = fields.get("extra", "")
         pmid_m = _PMID_RE.search(extra) if extra else None

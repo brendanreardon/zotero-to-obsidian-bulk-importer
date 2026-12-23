@@ -2,7 +2,9 @@
 """Query the Zotero SQLite database and write zotero_field_index.md to the repo root."""
 
 import argparse
+import shutil
 import sqlite3
+import tempfile
 from pathlib import Path
 
 ZOTERO_DB = Path("~/Zotero/zotero.sqlite").expanduser()
@@ -13,8 +15,18 @@ ANNOTATION_TYPE_NAME = {1: "highlight", 2: "note", 3: "underline", 4: "image", 5
 
 
 def _open_db(db_path: Path) -> sqlite3.Connection:
-    uri = f"file:{db_path}?mode=ro&immutable=1"
-    conn = sqlite3.connect(uri, uri=True)
+    # Zotero locks its database while open and keeps recent changes in a
+    # -wal file, so read a temporary copy of both, loaded into memory.
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / db_path.name
+        shutil.copy2(db_path, snapshot)
+        wal = Path(f"{db_path}-wal")
+        if wal.exists():
+            shutil.copy2(wal, f"{snapshot}-wal")
+        source = sqlite3.connect(snapshot)
+        conn = sqlite3.connect(":memory:")
+        source.backup(conn)
+        source.close()
     conn.row_factory = sqlite3.Row
     return conn
 
