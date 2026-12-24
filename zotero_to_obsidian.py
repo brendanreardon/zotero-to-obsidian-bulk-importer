@@ -1,4 +1,4 @@
-#!/opt/miniconda3/envs/zotero-obsidian/bin/python
+#!/usr/bin/env python3
 """Sync Zotero items to an Obsidian vault by reading from the local SQLite database."""
 
 from __future__ import annotations
@@ -459,7 +459,8 @@ def main() -> None:
         read_name   = item["key"] + config["reading_note"].get("filename_suffix", "")
         imp_path    = writer.import_path(imp_name)
         read_path   = writer.reading_path_for(read_name)
-        read_exists = writer.reading_note_exists(item["key"])
+        # Also check the path: a note with broken frontmatter has no readable zotero_key.
+        read_exists = writer.reading_note_exists(item["key"]) or read_path.exists()
 
         # Highlights note: item has annotations or the include tag.
         # Reading note: item has the include tag (existing reading notes are never touched).
@@ -479,7 +480,7 @@ def main() -> None:
             print(f"[{item['key']}] import={imp_name!r}  reading={read_name!r}")
             print(f"  Import note:  {imp_path}  → WRITE")
             if read_exists:
-                print(f"  Reading note: SKIP (zotero_key already present in vault)")
+                print(f"  Reading note: SKIP (already exists)")
             elif create_reading:
                 print(f"  Reading note: {read_path}  → CREATE")
             else:

@@ -4,8 +4,8 @@ A script that syncs your Zotero library into an Obsidian vault by reading direct
 
 For each qualifying item (journal articles, conference papers, preprints, books, book sections, and reports), the script can create two notes:
 
-- An **import note** in a [Zotero folder](./Zotero/) containing YAML frontmatter, the abstract, inline annotations extracted from PDFs, and any standalone Zotero notes. Created only for items that have PDF annotations or carry the `include_tag` tag in Zotero. These notes are fully managed by the script and overwritten on each run.
-- A **reading note** in a [Papers folder](./Papers/) containing frontmatter and empty section headers for your own writing. Created only for items that carry the `include_tag` tag in Zotero. This is created once and never overwritten.
+- An **import note** in a [Highlights folder](./Papers/Highlights/) containing YAML frontmatter, the abstract, inline annotations extracted from PDFs, and any standalone Zotero notes. Created only for items that have PDF annotations or carry the `include_tag` tag in Zotero. These notes are fully managed by the script and overwritten on each run.
+- A **reading note** in a [Notes folder](./Papers/Notes/) containing frontmatter and empty section headers for your own writing. Created only for items that carry the `include_tag` tag in Zotero. This is created once and never overwritten.
 
 Items with neither annotations nor the tag are skipped, so only papers you have engaged with end up in your vault.
 
@@ -26,7 +26,7 @@ I had Claude mostly write this code for me (thank you).
 This repository can be downloaded through GitHub by either using the website or terminal. To download on the website, navigate to the top of this page, click the green `Clone or download` button, and select `Download ZIP` to download this repository in a compressed format. To install using GitHub on terminal, type:
 
 ```bash
-git clone https://github.com/breardon/zotero-to-obsidian-bulk-importer.git
+git clone https://github.com/brendanreardon/zotero-to-obsidian-bulk-importer.git
 cd zotero-to-obsidian-bulk-importer
 ```
 
@@ -91,7 +91,7 @@ To sync your full Zotero library:
 python zotero_to_obsidian.py
 ```
 
-The script is safe to run repeatedly. Import notes are always overwritten with fresh data from Zotero. Reading notes are only created if no existing file in `reading_dir` already has a matching `zotero_key` in its frontmatter, so any notes you have written will never be touched.
+The script is safe to run repeatedly. Import notes are always overwritten with fresh data from Zotero. Reading notes are only created if no existing file in `reading_dir` already has a matching `zotero_key` in its frontmatter and no file already has the note's filename, so any notes you have written will never be touched.
 
 The script can be run while Zotero is open.
 

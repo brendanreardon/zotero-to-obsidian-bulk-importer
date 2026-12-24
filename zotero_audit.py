@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import tempfile
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Callable
 
@@ -66,11 +67,21 @@ CUSTOM_CHECKS: dict[str, Check] = {
 
 # ── Built-in Checks ────────────────────────────────────────────────────────────
 
+def _invalid_date(item: dict) -> bool:
+    # Same test as the sync, which omits dates that don't parse. Zotero stores
+    # unknown parts as 00 (e.g. 2024-05-00), so partial dates fail too.
+    try:
+        date.fromisoformat(item["date"])
+    except ValueError:
+        return True
+    return False
+
+
 BUILTIN_CHECKS: dict[str, Check] = {
     "date": Check(
         "date",
-        "Invalid date (not ISO 8601 YYYY-MM-DD)",
-        lambda item: not re.fullmatch(r"\d{4}-\d{2}-\d{2}", item["date"].strip()),
+        "Invalid or partial date (not a full YYYY-MM-DD)",
+        _invalid_date,
     ),
     "pmid": Check(
         "pmid",
